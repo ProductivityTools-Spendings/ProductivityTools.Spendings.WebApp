@@ -47,4 +47,77 @@
       </ul>
     }
   </div>
+
+  <div class="mr__card">
+    <div class="mr__card-head">
+      <h3>Wydatki wg kategorii</h3>
+      @if (hasGroups()) {
+        <div class="mr__mode" role="group" aria-label="Tryb grupowania">
+          <button type="button" [class.mr__mode--active]="pivotMode() === 'categories'" (click)="setPivotMode('categories')">Kategorie</button>
+          <button type="button" [class.mr__mode--active]="pivotMode() === 'groups'" (click)="setPivotMode('groups')">Grupy</button>
+        </div>
+      }
+    </div>
+    <div class="mr__month">
+      <button type="button" (click)="shiftCatWindow(-1)" [disabled]="!catCanGoBack()" aria-label="Wcześniejszy miesiąc">◀</button>
+      <strong>{{ catRangeLabel() }}</strong>
+      <button type="button" (click)="shiftCatWindow(1)" [disabled]="catIsCurrent()" aria-label="Późniejszy miesiąc">▶</button>
+    </div>
+    @if (!catIsCurrent()) {
+      <button type="button" class="mr__today" (click)="resetCatWindow()">wróć do ostatnich 3 mies.</button>
+    }
+
+    @if (catError()) {
+      <p class="mr__error">{{ catError() }}</p>
+    } @else if (catLoading()) {
+      <p class="mr__info">Ładowanie…</p>
+    } @else if (catBarSeries().length === 0) {
+      <p class="mr__info">Brak wydatków w tym okresie.</p>
+    } @else {
+      <div class="mr__swipe" (touchstart)="onCatTouchStart($event)" (touchend)="onCatTouchEnd($event)">
+        <svg class="mr__bars" [attr.viewBox]="'0 0 ' + barW + ' ' + barH" role="img" aria-label="Wydatki wg kategorii – wykres słupkowy z 3 miesięcy">
+          @for (t of barTicks(); track t.value) {
+            <line [attr.x1]="barPad.l" [attr.x2]="barW - barPad.r" [attr.y1]="t.y" [attr.y2]="t.y" class="mr__grid" [class.mr__grid--zero]="t.value === 0" />
+            <text [attr.x]="barPad.l - 6" [attr.y]="t.y + 4" class="mr__ylabel">{{ t.value | number: '1.0-0' : 'pl' }}</text>
+          }
+          @for (col of catBars(); track col.month) {
+            @for (seg of col.segments; track seg.key) {
+              <rect
+                class="mr__seg"
+                [class.mr__seg--selected]="selectedSegment()?.key === seg.key && selectedSegment()?.month === col.month"
+                [attr.x]="col.x"
+                [attr.width]="col.w"
+                [attr.y]="seg.y"
+                [attr.height]="seg.h"
+                [attr.fill]="seg.color"
+                (click)="toggleSegment(seg, col)">
+                <title>{{ seg.label }} · {{ col.shortLabel }}: {{ seg.value | number: '1.0-0' : 'pl' }} zł</title>
+              </rect>
+            }
+            @if (col.total) {
+              <text class="mr__bar-total" [attr.x]="col.x + col.w / 2" [attr.y]="col.topY - 6" text-anchor="middle">{{ col.total | number: '1.0-0' : 'pl' }}</text>
+            }
+            <text class="mr__xlabel" [attr.x]="col.x + col.w / 2" [attr.y]="barH - 8" text-anchor="middle">{{ col.shortLabel }}</text>
+          }
+        </svg>
+      </div>
+
+      @if (selectedSegment(); as sel) {
+        <div class="mr__tip">
+          <span class="mr__dot" [style.background]="sel.color"></span>
+          <span class="mr__tip-text"><strong>{{ sel.label }}</strong> · {{ sel.monthLabel }}: {{ sel.value | number: '1.0-0' : 'pl' }} zł</span>
+          <button type="button" class="mr__tip-close" (click)="selectedSegment.set(null)" aria-label="Zamknij szczegóły">✕</button>
+        </div>
+      }
+
+      <ul class="mr__chips">
+        @for (s of catBarSeries(); track s.key) {
+          <li>
+            <span class="mr__dot" [style.background]="s.color"></span>
+            <span>{{ s.label }}</span>
+          </li>
+        }
+      </ul>
+    }
+  </div>
 </section>

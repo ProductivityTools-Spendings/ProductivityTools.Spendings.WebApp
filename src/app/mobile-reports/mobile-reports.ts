@@ -1,20 +1,69 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { CategoryDetail, Hygiene, ReportService } from '../services/report.service';
-import { aggregateMonth, cumulativeShares, donutSlices, elapsedDays, shiftMonth } from '../reports/daily-cumulative';
+import { CategoryDetail, CategoryMonth, Hygiene, ReportService } from '../services/report.service';
+import { aggregateMonth, cumulativeShares, donutSlices, elapsedDays, niceStep, shiftMonth } from '../reports/daily-cumulative';
 import { resolveCategoryColor } from '../reports/category-colors';
+import { aggregateByGroup, categoryGroupMap, groupColor, groupOrder, orderedGroups } from '../reports/category-groups';
 
 /** Same localStorage key as the desktop "Wydatki narastająco" section – the category selection is shared. */
 const DAILY_EXCLUDED_KEY = 'reports.daily.excludedCategories';
+/** Same localStorage keys as the desktop "Wydatki wg kategorii" section. */
+const PIVOT_EXCLUDED_KEY = 'reports.pivot.excludedCategories';
+const PIVOT_MODE_KEY = 'reports.pivot.mode';
+
+type PivotMode = 'categories' | 'groups';
+
+interface BarSeries {
+  key: string;
+  label: string;
+  color: string;
+  byMonth: Record<string, number>;
+}
+
+interface BarSegment {
+  key: string;
+  label: string;
+  color: string;
+  value: number;
+  y: number;
+  h: number;
+}
+
+interface BarColumn {
+  month: string;
+  shortLabel: string;
+  x: number;
+  w: number;
+  total: number;
+  topY: number;
+  segments: BarSegment[];
+}
 
 function ym(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+function formatMonthShort(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('pl', { month: 'short', year: 'numeric' });
+}
+
+function formatMonthRange(from: string, to: string): string {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  const fromDate = new Date(fy, fm - 1, 1);
+  const toDate = new Date(ty, tm - 1, 1);
+  if (fy === ty) {
+    return `${fromDate.toLocaleDateString('pl', { month: 'short' })} – ${toDate.toLocaleDateString('pl', { month: 'short', year: 'numeric' })}`;
+  }
+  return `${fromDate.toLocaleDateString('pl', { month: 'short', year: 'numeric' })} – ${toDate.toLocaleDateString('pl', { month: 'short', year: 'numeric' })}`;
+}
+
 /**
- * Separate reports page for phones. For now a single report: the donut of cumulative spending of a month
- * ("Wydatki narastająco") with amounts on the slices and a legend list below.
+ * Separate reports page for phones:
+ * 1. Cumulative spending donut of a month ("Wydatki narastająco") with amounts and legend.
+ * 2. Stacked bar chart of spending by category ("Wydatki wg kategorii", without table) for a sliding 3-month window.
  */
 @Component({
   selector: 'app-mobile-reports',
@@ -35,6 +84,8 @@ export class MobileReports implements OnInit {
 
   /** Categories unticked in the desktop "Wydatki narastająco" section are left out here too. */
   private readonly excluded = new Set<string>(JSON.parse(localStorage.getItem(DAILY_EXCLUDED_KEY) ?? '[]'));
+  /** Categories unticked in the desktop "Wydatki wg kategorii" section are left out here too. */
+  private readonly pivotExcluded = new Set<string>(JSON.parse(localStorage.getItem(PIVOT_EXCLUDED_KEY) ?? '[]'));
 
   protected readonly isCurrent = computed(() => this.month() === this.currentMonth);
   protected readonly monthLabel = computed(() => {
@@ -46,6 +97,8 @@ export class MobileReports implements OnInit {
 
   private readonly ownColors = computed(() => new Map(Object.entries(this.hygiene()?.categoryColors ?? {})));
   private readonly paletteIndex = computed(() => new Map((this.hygiene()?.categoryNames ?? []).map((c, i) => [c, i])));
+  protected readonly groups = computed(() => orderedGroups(this.hygiene()?.groups ?? []));
+  protected readonly hasGroups = computed(() => this.groups().length > 0);
 
   // donut geometry (viewBox 0 0 2C 2C)
   protected readonly C = 150;
@@ -68,9 +121,148 @@ export class MobileReports implements OnInit {
 
   protected readonly total = computed(() => this.slices().reduce((sum, s) => sum + s.value, 0));
 
+  // --- "Wydatki wg kategorii": sliding 3-month stacked bar chart (no table) ---
+  protected readonly catEndMonth = signal(this.currentMonth);
+  protected readonly catRows = signal<CategoryMonth[]>([]);
+  protected readonly catLoading = signal(false);
+  protected readonly catError = signal<string | null>(null);
+  protected readonly pivotMode = signal<PivotMode>(localStorage.getItem(PIVOT_MODE_KEY) === 'groups' ? 'groups' : 'categories');
+  protected readonly selectedSegment = signal<{ key: string; label: string; color: string; month: string; monthLabel: string; value: number } | null>(null);
+
+  protected readonly catMonths = computed(() => [
+    shiftMonth(this.catEndMonth(), -2),
+    shiftMonth(this.catEndMonth(), -1),
+    this.catEndMonth(),
+  ]);
+  protected readonly catIsCurrent = computed(() => this.catEndMonth() === this.currentMonth);
+  protected readonly catCanGoBack = computed(() => {
+    const first = this.hygiene()?.firstMonth;
+    return !first || this.catMonths()[0] > first;
+  });
+  protected readonly catRangeLabel = computed(() => {
+    const months = this.catMonths();
+    return formatMonthRange(months[0], months[months.length - 1]);
+  });
+
+  protected readonly barW = 360;
+  protected readonly barH = 250;
+  protected readonly barPad = { l: 52, r: 12, t: 24, b: 30 };
+
+  private readonly catPivot = computed(() => {
+    const months = this.catMonths();
+    const map = new Map<string, { category: string; byMonth: Record<string, number>; total: number; avg: number }>();
+    for (const r of this.catRows()) {
+      let row = map.get(r.category);
+      if (!row) {
+        row = { category: r.category, byMonth: {}, total: 0, avg: 0 };
+        map.set(r.category, row);
+      }
+      row.byMonth[r.month] = (row.byMonth[r.month] ?? 0) + r.total;
+      row.total += r.total;
+    }
+    return [...map.values()]
+      .map((r) => ({ ...r, avg: months.length ? r.total / months.length : 0 }))
+      .sort((a, b) => a.total - b.total);
+  });
+
+  protected readonly catBarSeries = computed<BarSeries[]>(() => {
+    if (this.pivotMode() === 'groups' && this.hasGroups()) {
+      const groupMap = categoryGroupMap(this.catRows());
+      const keys = groupOrder(this.groups(), groupMap);
+      return aggregateByGroup(this.catPivot(), groupMap, keys, (c) => !this.pivotExcluded.has(c), this.catMonths().length)
+        .filter((g) => g.includedCount > 0)
+        .map((g) => ({
+          key: g.group,
+          label: g.label,
+          color: groupColor(g.group, this.groups()),
+          byMonth: g.byMonth,
+        }));
+    }
+    return this.catPivot()
+      .filter((r) => !this.pivotExcluded.has(r.category))
+      .map((r) => ({
+        key: r.category,
+        label: r.category,
+        color: resolveCategoryColor(r.category, this.ownColors(), this.paletteIndex()),
+        byMonth: r.byMonth,
+      }));
+  });
+
+  private readonly catBarRange = computed(() => {
+    let up = 0;
+    let down = 0;
+    for (const m of this.catMonths()) {
+      let neg = 0;
+      let pos = 0;
+      for (const s of this.catBarSeries()) {
+        const v = s.byMonth[m] ?? 0;
+        if (v < 0) neg -= v;
+        else pos += v;
+      }
+      up = Math.max(up, neg);
+      down = Math.max(down, pos);
+    }
+    return { up: Math.max(up, 1), down };
+  });
+
+  protected barY(value: number): number {
+    const { up, down } = this.catBarRange();
+    const h = this.barH - this.barPad.t - this.barPad.b;
+    return this.barPad.t + ((up + value) / (up + down)) * h;
+  }
+
+  protected readonly barTicks = computed(() => {
+    const { up, down } = this.catBarRange();
+    const step = niceStep(up + down, 4);
+    const ticks: { y: number; value: number }[] = [];
+    for (let v = 0; v <= up + 1e-9; v += step) ticks.push({ y: this.barY(-v), value: -v });
+    for (let v = step; v <= down + 1e-9; v += step) ticks.push({ y: this.barY(v), value: v });
+    return ticks;
+  });
+
+  protected readonly catBars = computed<BarColumn[]>(() => {
+    const months = this.catMonths();
+    const n = Math.max(months.length, 1);
+    const slot = (this.barW - this.barPad.l - this.barPad.r) / n;
+    const w = Math.min(56, slot * 0.6);
+    const zero = this.barY(0);
+    return months.map((m, i) => {
+      let upTop = zero;
+      let downBottom = zero;
+      let total = 0;
+      const segments: BarSegment[] = [];
+      for (const s of this.catBarSeries()) {
+        const v = s.byMonth[m] ?? 0;
+        if (!v) continue;
+        total += v;
+        const h = Math.abs(this.barY(v) - zero);
+        if (v < 0) {
+          upTop -= h;
+          segments.push({ key: s.key, label: s.label, color: s.color, value: v, y: upTop, h });
+        } else {
+          segments.push({ key: s.key, label: s.label, color: s.color, value: v, y: downBottom, h });
+          downBottom += h;
+        }
+      }
+      return {
+        month: m,
+        shortLabel: formatMonthShort(m),
+        x: this.barPad.l + i * slot + (slot - w) / 2,
+        w,
+        total,
+        topY: upTop,
+        segments,
+      };
+    });
+  });
+
+  private touchStartX: number | null = null;
+  private touchStartY: number | null = null;
+
   ngOnInit(): void {
     this.service.hygiene().subscribe({ next: (h) => this.hygiene.set(h), error: () => {} });
     this.load();
+    this.loadCategoryMonthly();
   }
 
   protected shiftMonth(delta: number): void {
@@ -83,6 +275,63 @@ export class MobileReports implements OnInit {
   protected goToCurrent(): void {
     this.month.set(this.currentMonth);
     this.load();
+  }
+
+  protected shiftCatWindow(delta: number): void {
+    if (delta < 0 && !this.catCanGoBack()) return;
+    const next = shiftMonth(this.catEndMonth(), delta);
+    if (next > this.currentMonth) return;
+    this.catEndMonth.set(next);
+    this.selectedSegment.set(null);
+    this.loadCategoryMonthly();
+  }
+
+  protected resetCatWindow(): void {
+    this.catEndMonth.set(this.currentMonth);
+    this.selectedSegment.set(null);
+    this.loadCategoryMonthly();
+  }
+
+  protected setPivotMode(mode: PivotMode): void {
+    this.pivotMode.set(mode);
+    localStorage.setItem(PIVOT_MODE_KEY, mode);
+    this.selectedSegment.set(null);
+  }
+
+  protected toggleSegment(seg: BarSegment, col: BarColumn): void {
+    const cur = this.selectedSegment();
+    if (cur && cur.key === seg.key && cur.month === col.month) {
+      this.selectedSegment.set(null);
+      return;
+    }
+    this.selectedSegment.set({
+      key: seg.key,
+      label: seg.label,
+      color: seg.color,
+      month: col.month,
+      monthLabel: col.shortLabel,
+      value: seg.value,
+    });
+  }
+
+  protected onCatTouchStart(event: TouchEvent): void {
+    if (event.touches.length !== 1) {
+      this.touchStartX = null;
+      this.touchStartY = null;
+      return;
+    }
+    this.touchStartX = event.touches[0].clientX;
+    this.touchStartY = event.touches[0].clientY;
+  }
+
+  protected onCatTouchEnd(event: TouchEvent): void {
+    if (this.touchStartX === null || this.touchStartY === null || event.changedTouches.length !== 1) return;
+    const dx = event.changedTouches[0].clientX - this.touchStartX;
+    const dy = event.changedTouches[0].clientY - this.touchStartY;
+    this.touchStartX = null;
+    this.touchStartY = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy) * 1.5) return;
+    this.shiftCatWindow(dx > 0 ? -1 : 1);
   }
 
   private load(): void {
@@ -98,6 +347,25 @@ export class MobileReports implements OnInit {
       error: (err) => {
         this.error.set(err?.message ?? 'Nie udało się pobrać wydatków.');
         this.loading.set(false);
+      },
+    });
+  }
+
+  private loadCategoryMonthly(): void {
+    const end = this.catEndMonth();
+    const from = shiftMonth(end, -2);
+    this.catLoading.set(true);
+    this.catError.set(null);
+    this.service.categoryMonthly(from, end).subscribe({
+      next: (rows) => {
+        if (this.catEndMonth() !== end) return; // stale response after a quick window shift
+        this.catRows.set(rows);
+        this.catLoading.set(false);
+      },
+      error: (err) => {
+        if (this.catEndMonth() !== end) return;
+        this.catError.set(err?.message ?? 'Nie udało się pobrać wydatków wg kategorii.');
+        this.catLoading.set(false);
       },
     });
   }
