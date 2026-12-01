@@ -147,7 +147,7 @@ describe('MobileReports', () => {
     expect(categoryMonthlySpy).toHaveBeenLastCalledWith(prev2, cur);
   });
 
-  it('respects excluded categories from localStorage', async () => {
+  it('respects excluded categories from localStorage and allows toggling them via legend chips', async () => {
     localStorage.setItem('reports.pivot.excludedCategories', JSON.stringify(['Ukryta']));
 
     const fixture = TestBed.createComponent(MobileReports);
@@ -155,8 +155,27 @@ describe('MobileReports', () => {
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
-    const legendLabels = Array.from(el.querySelectorAll('.mr__chips li')).map((li) => li.textContent?.trim());
-    expect(legendLabels).toEqual(['Jedzenie', 'Transport']);
+    const chips = Array.from(el.querySelectorAll<HTMLButtonElement>('.mr__chips .mr__chip'));
+    expect(chips.map((c) => c.textContent?.trim())).toEqual(['Jedzenie', 'Ukryta', 'Transport']);
+
+    const ukrytaChip = chips.find((c) => c.textContent?.trim() === 'Ukryta')!;
+    expect(ukrytaChip.classList.contains('mr__chip--off')).toBe(true);
+    expect(el.querySelectorAll('.mr__bars .mr__seg').length).toBe(4);
+
+    // Click to re-enable 'Ukryta'
+    ukrytaChip.click();
+    fixture.detectChanges();
+    expect(ukrytaChip.classList.contains('mr__chip--off')).toBe(false);
+    expect(el.querySelectorAll('.mr__bars .mr__seg').length).toBe(5);
+    expect(JSON.parse(localStorage.getItem('reports.pivot.excludedCategories') ?? '[]')).toEqual([]);
+
+    // Click 'Jedzenie' to exclude it
+    const jedzenieChip = chips.find((c) => c.textContent?.trim() === 'Jedzenie')!;
+    jedzenieChip.click();
+    fixture.detectChanges();
+    expect(jedzenieChip.classList.contains('mr__chip--off')).toBe(true);
+    expect(el.querySelectorAll('.mr__bars .mr__seg').length).toBe(2);
+    expect(JSON.parse(localStorage.getItem('reports.pivot.excludedCategories') ?? '[]')).toEqual(['Jedzenie']);
   });
 
   it('shows segment details when a bar segment is tapped', async () => {

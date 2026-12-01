@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { CategoryDetail, CategoryMonth, Hygiene, ReportService } from '../services/report.service';
 import { aggregateMonth, cumulativeShares, donutSlices, elapsedDays, niceStep, shiftMonth } from '../reports/daily-cumulative';
 import { resolveCategoryColor } from '../reports/category-colors';
-import { aggregateByGroup, categoryGroupMap, groupColor, groupOrder, orderedGroups } from '../reports/category-groups';
+import { aggregateByGroup, categoryGroupMap, groupColor, groupOrder, orderedGroups, toggleGroupExclusion } from '../reports/category-groups';
 
 /** Same localStorage key as the desktop "Wydatki narastająco" section – the category selection is shared. */
 const DAILY_EXCLUDED_KEY = 'reports.daily.excludedCategories';
@@ -13,6 +13,15 @@ const PIVOT_EXCLUDED_KEY = 'reports.pivot.excludedCategories';
 const PIVOT_MODE_KEY = 'reports.pivot.mode';
 
 type PivotMode = 'categories' | 'groups';
+
+interface BarLegendItem {
+  key: string;
+  label: string;
+  color: string;
+  included: boolean;
+  partial: boolean;
+  categories: string[];
+}
 
 interface BarSeries {
   key: string;
@@ -84,8 +93,8 @@ export class MobileReports implements OnInit {
 
   /** Categories unticked in the desktop "Wydatki narastająco" section are left out here too. */
   private readonly excluded = new Set<string>(JSON.parse(localStorage.getItem(DAILY_EXCLUDED_KEY) ?? '[]'));
-  /** Categories unticked in the desktop "Wydatki wg kategorii" section are left out here too. */
-  private readonly pivotExcluded = new Set<string>(JSON.parse(localStorage.getItem(PIVOT_EXCLUDED_KEY) ?? '[]'));
+  /** Categories unticked in "Wydatki wg kategorii" (shared with desktop via localStorage). */
+  protected readonly pivotExcluded = signal<Set<string>>(new Set(JSON.parse(localStorage.getItem(PIVOT_EXCLUDED_KEY) ?? '[]')));
 
   protected readonly isCurrent = computed(() => this.month() === this.currentMonth);
   protected readonly monthLabel = computed(() => {
@@ -166,10 +175,11 @@ export class MobileReports implements OnInit {
   });
 
   protected readonly catBarSeries = computed<BarSeries[]>(() => {
+    const excluded = this.pivotExcluded();
     if (this.pivotMode() === 'groups' && this.hasGroups()) {
       const groupMap = categoryGroupMap(this.catRows());
       const keys = groupOrder(this.groups(), groupMap);
-      return aggregateByGroup(this.catPivot(), groupMap, keys, (c) => !this.pivotExcluded.has(c), this.catMonths().length)
+      return aggregateByGroup(this.catPivot(), groupMap, keys, (c) => !excluded.has(c), this.catMonths().length)
         .filter((g) => g.includedCount > 0)
         .map((g) => ({
           key: g.group,
@@ -179,13 +189,37 @@ export class MobileReports implements OnInit {
         }));
     }
     return this.catPivot()
-      .filter((r) => !this.pivotExcluded.has(r.category))
+      .filter((r) => !excluded.has(r.category))
       .map((r) => ({
         key: r.category,
         label: r.category,
         color: resolveCategoryColor(r.category, this.ownColors(), this.paletteIndex()),
         byMonth: r.byMonth,
       }));
+  });
+
+  protected readonly catLegendItems = computed<BarLegendItem[]>(() => {
+    const excluded = this.pivotExcluded();
+    if (this.pivotMode() === 'groups' && this.hasGroups()) {
+      const groupMap = categoryGroupMap(this.catRows());
+      const keys = groupOrder(this.groups(), groupMap);
+      return aggregateByGroup(this.catPivot(), groupMap, keys, (c) => !excluded.has(c), this.catMonths().length).map((g) => ({
+        key: g.group,
+        label: g.label,
+        color: groupColor(g.group, this.groups()),
+        included: g.includedCount > 0,
+        partial: g.includedCount > 0 && g.includedCount < g.categories.length,
+        categories: g.categories.map((c) => c.category),
+      }));
+    }
+    return this.catPivot().map((r) => ({
+      key: r.category,
+      label: r.category,
+      color: resolveCategoryColor(r.category, this.ownColors(), this.paletteIndex()),
+      included: !excluded.has(r.category),
+      partial: false,
+      categories: [r.category],
+    }));
   });
 
   private readonly catBarRange = computed(() => {
@@ -296,6 +330,30 @@ export class MobileReports implements OnInit {
     this.pivotMode.set(mode);
     localStorage.setItem(PIVOT_MODE_KEY, mode);
     this.selectedSegment.set(null);
+  }
+
+  protected toggleLegendItem(item: BarLegendItem): void {
+    this.pivotExcluded.update((set) => {
+      const next =
+        this.pivotMode() === 'groups' && this.hasGroups()
+          ? toggleGroupExclusion(set, item.categories)
+          : (() => {
+              const copy = new Set(set);
+              if (copy.has(item.key)) copy.delete(item.key);
+              else copy.add(item.key);
+              return copy;
+            })();
+      localStorage.setItem(PIVOT_EXCLUDED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+    if (this.selectedSegment()?.key === item.key) this.selectedSegment.set(null);
+  }
+
+  protected setAllPivotCategories(include: boolean): void {
+    const next = include ? new Set<string>() : new Set(this.catPivot().map((r) => r.category));
+    localStorage.setItem(PIVOT_EXCLUDED_KEY, JSON.stringify([...next]));
+    this.pivotExcluded.set(next);
+    if (!include) this.selectedSegment.set(null);
   }
 
   protected toggleSegment(seg: BarSegment, col: BarColumn): void {
