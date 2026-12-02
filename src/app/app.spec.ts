@@ -9,9 +9,11 @@ import { AuthService } from './auth/auth.service';
 describe('App', () => {
   const authStub = {
     user: signal(null),
+    tokenRefreshTime: signal(null),
     ready: () => Promise.resolve(),
     isLoggedIn: () => false,
     signOut: () => Promise.resolve(),
+    refreshToken: () => Promise.resolve(),
   };
 
   beforeEach(async () => {

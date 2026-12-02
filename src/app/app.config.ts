@@ -7,6 +7,7 @@ import localePl from '@angular/common/locales/pl';
 import { routes } from './app.routes';
 import { provideFirebase } from './firebase/firebase.providers';
 import { authInterceptor } from './auth/auth.interceptor';
+import { statusInterceptor } from './services/status.interceptor';
 import { environment } from '../environments/environment';
 
 registerLocaleData(localePl);
@@ -15,7 +16,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
-    provideHttpClient(withFetch(), withInterceptors([authInterceptor])),
+    provideHttpClient(withFetch(), withInterceptors([statusInterceptor, authInterceptor])),
     provideFirebase(environment.firebase),
     { provide: LOCALE_ID, useValue: 'pl' },
   ],

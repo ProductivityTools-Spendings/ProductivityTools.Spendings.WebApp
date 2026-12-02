@@ -1,0 +1,89 @@
+@if (user(); as u) {
+  <div class="bar">
+    <div class="bar__left">
+      <span class="dot" [class.dot--offline]="!online()"></span>
+      <span class="session" [title]="u.email ?? ''">Sesja: <strong>{{ u.email }}</strong></span>
+      <span class="sep"></span>
+      @if (online()) {
+        <span class="net net--online">Online</span>
+      } @else {
+        <span class="net net--offline" title="Brak połączenia z siecią">OFFLINE</span>
+      }
+    </div>
+
+    <div class="bar__right">
+      <button
+        type="button"
+        class="message"
+        [class]="'message--' + (status.current()?.type ?? 'idle')"
+        (click)="toggleHistory($event)"
+        title="Kliknij, aby zobaczyć historię"
+        aria-haspopup="true"
+        [attr.aria-expanded]="historyOpen()"
+      >
+        <span class="icon" [class]="'icon--' + (status.current()?.type ?? 'idle')"></span>
+        <span class="message__text">
+          @if (status.current(); as c) {
+            [{{ c.timestamp | date: 'HH:mm:ss' }}] {{ c.message }}
+            @if (c.durationMs != null) {
+              ({{ c.durationMs }}ms)
+            }
+          } @else {
+            Gotowe
+          }
+        </span>
+      </button>
+
+      <span class="sep"></span>
+
+      <span class="token">
+        Token odświeżony:
+        <span class="token__time">
+          {{ tokenRefreshTime() ? (tokenRefreshTime() | date: 'yyyy.MM.dd HH:mm:ss') : 'oczekiwanie…' }}
+        </span>
+      </span>
+      <button
+        type="button"
+        class="refresh"
+        [class.refresh--spinning]="refreshing()"
+        [disabled]="refreshing()"
+        (click)="refreshToken()"
+        title="Wymuś odświeżenie tokenu"
+        aria-label="Wymuś odświeżenie tokenu"
+      >
+        ⟳
+      </button>
+
+      @if (historyOpen()) {
+        <div class="history" role="dialog" aria-label="Historia aktywności" (click)="$event.stopPropagation()">
+          <div class="history__head">
+            <span>
+              <strong>Historia aktywności</strong>
+              <span class="history__count">{{ status.history().length }}</span>
+            </span>
+            <span>
+              @if (status.history().length) {
+                <button type="button" (click)="status.clearHistory()" title="Wyczyść historię">🗑</button>
+              }
+              <button type="button" (click)="historyOpen.set(false)" title="Zamknij">✕</button>
+            </span>
+          </div>
+          <div class="history__list">
+            @for (entry of status.history(); track entry.id) {
+              <div class="history__row" [class.history__row--error]="entry.type === 'error'">
+                <span class="icon" [class]="'icon--' + entry.type"></span>
+                <span class="history__time">{{ entry.timestamp | date: 'HH:mm:ss' }}</span>
+                <span class="history__message">{{ entry.message }}</span>
+                @if (entry.durationMs != null) {
+                  <span class="history__duration">{{ entry.durationMs }}ms</span>
+                }
+              </div>
+            } @empty {
+              <div class="history__empty">Brak zarejestrowanej aktywności</div>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+}

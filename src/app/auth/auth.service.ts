@@ -4,6 +4,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  onIdTokenChanged,
   signInWithPopup,
   signOut,
   User,
@@ -17,8 +18,16 @@ export class AuthService {
   /** Currently signed-in user, or null. Undefined until Firebase restores the session. */
   readonly user = signal<User | null | undefined>(undefined);
 
+  /** When the current ID token was issued (sign-in or the last refresh); null when signed out. */
+  readonly tokenRefreshTime = signal<Date | null>(null);
+
   constructor() {
     onAuthStateChanged(this.auth, (user) => this.user.set(user));
+    // fires on sign-in, sign-out and every token refresh (automatic or forced)
+    onIdTokenChanged(this.auth, async (user) => {
+      const issuedAt = user ? (await user.getIdTokenResult()).issuedAtTime : null;
+      this.tokenRefreshTime.set(issuedAt ? new Date(issuedAt) : null);
+    });
   }
 
   /** Resolves once Firebase has restored (or not) a persisted session, so guards don't flash the login page. */
@@ -44,5 +53,10 @@ export class AuthService {
   async getIdToken(): Promise<string | null> {
     const user = this.auth.currentUser;
     return user ? user.getIdToken() : null;
+  }
+
+  /** Forces a new ID token now, instead of waiting for the SDK to refresh it before expiry. */
+  async refreshToken(): Promise<void> {
+    await this.auth.currentUser?.getIdToken(true);
   }
 }

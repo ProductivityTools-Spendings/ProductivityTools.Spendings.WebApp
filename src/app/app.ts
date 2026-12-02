@@ -5,13 +5,14 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from './auth/auth.service';
 import { AppEventsService } from './services/app-events.service';
 import { EmailService, ProcessingResult } from './services/email.service';
+import { StatusBar } from './status-bar/status-bar';
 import { environment } from '../environments/environment';
 
 type Menu = 'browse' | 'settings' | 'gmail';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, StatusBar],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
