@@ -1,6 +1,17 @@
 @if (user(); as u) {
   <div class="bar">
     <div class="bar__left">
+      <label class="env" [class.env--other]="nonDefaultEnvironment" [title]="apiEnvironment.apiUrl">
+        Środowisko:
+        <select #env (change)="switchEnvironment(env.value)" aria-label="Środowisko API">
+          @for (e of environments; track e.id) {
+            <option [value]="e.id" [selected]="e.id === apiEnvironment.id" [title]="e.apiUrl">
+              {{ e.name }}
+            </option>
+          }
+        </select>
+      </label>
+      <span class="sep sep--env"></span>
       <span class="dot" [class.dot--offline]="!online()"></span>
       <span class="session" [title]="u.email ?? ''">Sesja: <strong>{{ u.email }}</strong></span>
       <span class="sep"></span>

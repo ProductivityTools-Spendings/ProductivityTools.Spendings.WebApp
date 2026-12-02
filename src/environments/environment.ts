@@ -1,8 +1,15 @@
+import { resolveApiEnvironment } from './api-environments';
 import { firebaseConfig } from './firebase.config';
+
+/** Default for this build; can be switched from the status bar (remembered in the browser). */
+const defaultApiEnvironmentId = 'gcp';
+const apiEnvironment = resolveApiEnvironment(defaultApiEnvironmentId);
 
 export const environment = {
   production: true,
-  apiUrl: 'https://spendings-api.productivitytools.top',
+  defaultApiEnvironmentId,
+  apiEnvironment,
+  apiUrl: apiEnvironment.apiUrl,
   firebase: firebaseConfig,
   /** Apps Script web app (doGet) that pulls mBank e-mails from Gmail into the API; empty = link hidden. */
   /** Apps Script web app (doGet) that pulls Allegro e-mails from Gmail into the API; empty = link hidden. */

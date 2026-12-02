@@ -1,3 +1,5 @@
+<app-status-bar />
+
 <header class="app-header">
   @if (user()) {
     <button type="button" class="hamburger" (click)="drawerOpen.set(true)" aria-label="Menu">☰</button>
@@ -73,8 +75,6 @@
     }
   </div>
 </header>
-
-<app-status-bar />
 
 <!-- Mobile: drawer with every section -->
 @if (user() && drawerOpen()) {

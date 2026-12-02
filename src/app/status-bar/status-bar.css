@@ -24,6 +24,32 @@
   position: relative;
 }
 
+/* ---- WebApi environment switch ---- */
+.env {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.env select {
+  padding: 0 2px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  color: #1976d2;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.env--other select {
+  border-color: #ffb74d;
+  background: #fff3e0;
+  color: #e65100;
+}
+
 .dot {
   width: 6px;
   height: 6px;
@@ -299,9 +325,9 @@
     padding: 2px 0.75rem;
   }
 
-  /* the e-mail is in the drawer; keep the bar to one line */
+  /* the e-mail is in the drawer; keep the bar to one line (environment switch stays) */
   .session,
-  .bar__left .sep,
+  .bar__left .sep:not(.sep--env),
   .token {
     display: none;
   }
