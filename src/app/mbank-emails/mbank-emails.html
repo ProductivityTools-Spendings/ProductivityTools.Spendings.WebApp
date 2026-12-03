@@ -101,9 +101,12 @@
               <td class="num">{{ e.balancesCount }}</td>
               <td>{{ e.processedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
               <td class="ellipsis error-text" [title]="e.errorMessage ?? ''">{{ e.errorMessage }}</td>
-              <td>
-                <button type="button" class="secondary" (click)="show(e)" [disabled]="downloadingId() !== null">
+              <td class="row-actions">
+                <button type="button" class="secondary" (click)="show(e)" [disabled]="downloadingId() !== null || deletingId() !== null">
                   {{ downloadingId() === e.id ? 'Otwieranie…' : 'Wyświetl' }}
+                </button>
+                <button type="button" class="danger" (click)="delete(e)" [disabled]="downloadingId() !== null || deletingId() !== null">
+                  {{ deletingId() === e.id ? 'Usuwanie…' : 'Usuń' }}
                 </button>
               </td>
             </tr>

@@ -41,6 +41,8 @@ export class MbankEmails implements OnInit {
   protected readonly error = signal<string | null>(null);
   /** Id of the e-mail currently being downloaded (null = none). */
   protected readonly downloadingId = signal<number | null>(null);
+  /** Id of the e-mail currently being deleted (null = none). */
+  protected readonly deletingId = signal<number | null>(null);
 
   // --- calendar --------------------------------------------------------------
   protected readonly weekdays = ['Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'So', 'Nd'];
@@ -152,6 +154,30 @@ export class MbankEmails implements OnInit {
         preview?.close();
         this.error.set(err?.message ?? 'Nie udało się otworzyć e-maila.');
         this.downloadingId.set(null);
+      },
+    });
+  }
+
+  /** Deletes the stored e-mail and its derived records after confirmation, allowing a clean re-import from Gmail. */
+  protected delete(email: MbankRawEmail): void {
+    const label = email.attachmentName || email.subject || `#${email.id}`;
+    const details = `${email.spendingsCount} transakcji, ${email.balancesCount} sald`;
+    const confirmed = window.confirm(
+      `Usunąć e-mail #${email.id} (${label})?\n\n` +
+        `Zostaną również usunięte powiązane dane (${details}), dzięki czemu będzie można pobrać tego maila ponownie z Gmaila.`,
+    );
+    if (!confirmed) return;
+
+    this.deletingId.set(email.id);
+    this.error.set(null);
+    this.service.delete(email.id).subscribe({
+      next: () => {
+        this.emails.update((list) => list.filter((e) => e.id !== email.id));
+        this.deletingId.set(null);
+      },
+      error: (err) => {
+        this.error.set(err?.message ?? 'Nie udało się usunąć e-maila.');
+        this.deletingId.set(null);
       },
     });
   }

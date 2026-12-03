@@ -9,6 +9,13 @@ export interface DownloadedFile {
   filename: string;
 }
 
+export interface DeleteMbankEmailResult {
+  id: number;
+  deletedSpendings: number;
+  deletedBalances: number;
+  deletedAuthorizations: number;
+}
+
 /**
  * Opens an HTML document in a new browser tab. The tab must be opened synchronously in the click handler
  * (popup blockers), so call `openPreviewWindow()` first and pass the handle here once the body arrives.
@@ -66,6 +73,11 @@ export class MbankRawEmailService {
           filename: extractFilename(res.headers.get('Content-Disposition')) ?? `mbank-email-${id}.html`,
         })),
       );
+  }
+
+  /** Deletes the raw e-mail and all derived spendings/balances/authorizations so it can be re-imported from Gmail. */
+  delete(id: number): Observable<DeleteMbankEmailResult> {
+    return this.http.delete<DeleteMbankEmailResult>(`${this.baseUrl}/${id}`);
   }
 }
 
