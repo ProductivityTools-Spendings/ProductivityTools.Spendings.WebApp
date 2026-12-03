@@ -8,6 +8,7 @@ export interface ApiEnvironment {
 export const API_ENVIRONMENTS: readonly ApiEnvironment[] = [
   { id: 'gcp', name: 'GCP', apiUrl: 'https://spendings-api.productivitytools.top' },
   { id: 'ubuntu', name: 'Ubuntu', apiUrl: 'https://spendings-api-ubuntu.productivitytools.top' },
+  { id: 'm910q-u', name: 'M910q-u', apiUrl: 'https://spendings-api-m910q-u.productivitytools.top' },
   { id: 'local', name: 'Local', apiUrl: 'http://localhost:8086' },
 ];
 

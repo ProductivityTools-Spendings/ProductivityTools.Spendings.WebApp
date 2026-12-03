@@ -14,6 +14,12 @@ describe('api environments', () => {
     expect(resolveApiEnvironment('gcp').apiUrl).toBe(
       'https://spendings-api-ubuntu.productivitytools.top',
     );
+
+    storeApiEnvironment('m910q-u');
+
+    expect(resolveApiEnvironment('gcp').apiUrl).toBe(
+      'https://spendings-api-m910q-u.productivitytools.top',
+    );
   });
 
   it('falls back to the default when the stored choice is unknown', () => {
