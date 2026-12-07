@@ -124,4 +124,24 @@ describe('Spendings inline edit focus', () => {
 
     expect(host.querySelector('tbody input[data-edit-field="note"]')).toBeNull();
   });
+
+  it('closes the Allegro popup when Escape is pressed', async () => {
+    const spendingService = TestBed.inject(SpendingService);
+    vi.spyOn(spendingService, 'getAll').mockReturnValue(
+      of([{ ...sampleSpending, allegroRawEmailId: 55 }]),
+    );
+
+    const fixture = TestBed.createComponent(Spendings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const host = fixture.nativeElement as HTMLElement;
+    host.querySelector<HTMLButtonElement>('tbody .allegro-btn')!.click();
+    fixture.detectChanges();
+    expect(host.querySelector('.modal-backdrop')).toBeTruthy();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(host.querySelector('.modal-backdrop')).toBeNull();
+  });
 });

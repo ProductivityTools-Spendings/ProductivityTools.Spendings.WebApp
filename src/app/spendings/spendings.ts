@@ -363,6 +363,13 @@ export class Spendings implements OnInit {
     this.toolsOpen.set(false);
   }
 
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.allegroPopup()) {
+      this.closeAllegro();
+    }
+  }
+
   ngOnInit(): void {
     this.load();
     this.spendingService.getCategories().subscribe({ next: (c) => this.categories.set(c), error: () => undefined });
