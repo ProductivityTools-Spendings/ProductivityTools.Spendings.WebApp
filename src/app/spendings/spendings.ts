@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, HostListener, inject, OnInit, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, effect, ElementRef, HostListener, inject, OnInit, signal, untracked } from '@angular/core';
 import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -10,6 +10,7 @@ import { AllegroPurchase, AllegroService } from '../services/allegro.service';
 import { openPreviewWindow, showHtmlInWindow } from '../services/mbank-raw-email.service';
 
 type Action = 'fillAccounts' | 'fillCategories' | 'markDuplicates' | 'fillPln';
+type EditFocus = 'category' | 'note';
 
 @Component({
   selector: 'app-spendings',
@@ -21,6 +22,8 @@ type Action = 'fillAccounts' | 'fillCategories' | 'markDuplicates' | 'fillPln';
 export class Spendings implements OnInit {
   private readonly spendingService = inject(SpendingService);
   private readonly allegroService = inject(AllegroService);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   // --- Allegro order popup ----------------------------------------------------
   /** Spending whose Allegro order is shown in the popup; null = closed. */
@@ -69,9 +72,40 @@ export class Spendings implements OnInit {
   protected readonly saving = signal(false);
   protected readonly categories = signal<string[]>([]);
 
-  protected startEdit(s: Spending): void {
+  protected startEdit(s: Spending, focusField: EditFocus = 'category'): void {
     if (this.saving() || this.editing()?.id === s.id) return;
     this.editing.set({ id: s.id, category: s.category ?? '', note: s.note ?? '' });
+    // Render the editor synchronously inside the click handler so browser user activation
+    // is preserved for focus() and select.showPicker().
+    this.cdr.detectChanges();
+    this.focusEditField(focusField);
+  }
+
+  private focusEditField(field: EditFocus): void {
+    const candidates = Array.from(
+      this.host.nativeElement.querySelectorAll<HTMLSelectElement | HTMLInputElement>(
+        `[data-edit-field="${field}"]`,
+      ),
+    );
+    // Both desktop table and mobile list are in the DOM; pick the currently visible control.
+    const target = candidates.find((el) => el.offsetParent !== null) ?? candidates[0];
+    if (!target) return;
+
+    const draft = this.editing();
+    if (field === 'category' && target instanceof HTMLSelectElement) {
+      if (draft) target.value = draft.category;
+      target.focus();
+      try {
+        target.showPicker?.();
+      } catch {
+        // Fallback when showPicker() is unsupported or blocked by the browser.
+      }
+    } else if (field === 'note' && target instanceof HTMLInputElement) {
+      if (draft) target.value = draft.note;
+      target.focus();
+      const end = target.value.length;
+      target.setSelectionRange(end, end);
+    }
   }
 
   /** Dictionary categories plus the row's current value when it is not in the dictionary (legacy data). */
