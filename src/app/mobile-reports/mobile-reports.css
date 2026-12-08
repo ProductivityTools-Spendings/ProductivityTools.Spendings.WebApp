@@ -227,6 +227,27 @@
   stroke-width: 2;
 }
 
+.mr__prev-line {
+  fill: none;
+  stroke: #424242;
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+  pointer-events: none;
+}
+
+.mr__prev-dot {
+  fill: #fff;
+  stroke: #424242;
+  stroke-width: 1.5;
+}
+
+.mr__prev-label {
+  font-size: 10px;
+  font-weight: 500;
+  fill: #424242;
+  pointer-events: none;
+}
+
 .mr__tip {
   display: flex;
   align-items: center;

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { forkJoin } from 'rxjs';
 import { CategoryDetail, CategoryMonth, Hygiene, ReportService } from '../services/report.service';
 import { aggregateMonth, cumulativeShares, donutSlices, elapsedDays, niceStep, shiftMonth } from '../reports/daily-cumulative';
 import { resolveCategoryColor } from '../reports/category-colors';
@@ -47,6 +48,14 @@ interface BarColumn {
   total: number;
   topY: number;
   segments: BarSegment[];
+}
+
+interface PrevYearPoint {
+  month: string;
+  prevMonth: string;
+  value: number;
+  x: number;
+  y: number;
 }
 
 function ym(d: Date): string {
@@ -133,6 +142,7 @@ export class MobileReports implements OnInit {
   // --- "Wydatki wg kategorii": sliding 3-month stacked bar chart (no table) ---
   protected readonly catEndMonth = signal(this.currentMonth);
   protected readonly catRows = signal<CategoryMonth[]>([]);
+  protected readonly catPrevRows = signal<CategoryMonth[]>([]);
   protected readonly catLoading = signal(false);
   protected readonly catError = signal<string | null>(null);
   protected readonly pivotMode = signal<PivotMode>(localStorage.getItem(PIVOT_MODE_KEY) === 'groups' ? 'groups' : 'categories');
@@ -222,6 +232,22 @@ export class MobileReports implements OnInit {
     }));
   });
 
+  private readonly catPrevYearValues = computed<(number | null)[]>(() => {
+    const excluded = this.pivotExcluded();
+    const first = this.hygiene()?.firstMonth;
+    const byMonth = new Map<string, number>();
+    for (const r of this.catPrevRows()) {
+      if (excluded.has(r.category)) continue;
+      byMonth.set(r.month, (byMonth.get(r.month) ?? 0) + r.total);
+    }
+    return this.catMonths().map((m) => {
+      const prev = shiftMonth(m, -12);
+      if (first && prev < first) return null;
+      if (!first && !byMonth.has(prev)) return null;
+      return byMonth.get(prev) ?? 0;
+    });
+  });
+
   private readonly catBarRange = computed(() => {
     let up = 0;
     let down = 0;
@@ -235,6 +261,11 @@ export class MobileReports implements OnInit {
       }
       up = Math.max(up, neg);
       down = Math.max(down, pos);
+    }
+    for (const v of this.catPrevYearValues()) {
+      if (v === null) continue;
+      if (v < 0) up = Math.max(up, -v);
+      else down = Math.max(down, v);
     }
     return { up: Math.max(up, 1), down };
   });
@@ -288,6 +319,49 @@ export class MobileReports implements OnInit {
         segments,
       };
     });
+  });
+
+  protected readonly catPrevYearPoints = computed<PrevYearPoint[]>(() => {
+    const bars = this.catBars();
+    const values = this.catPrevYearValues();
+    const out: PrevYearPoint[] = [];
+    for (let i = 0; i < bars.length; i++) {
+      const v = values[i];
+      if (v === null) continue;
+      const col = bars[i];
+      out.push({
+        month: col.month,
+        prevMonth: shiftMonth(col.month, -12),
+        value: v,
+        x: col.x + col.w / 2,
+        y: this.barY(v),
+      });
+    }
+    return out;
+  });
+
+  protected readonly catPrevYearPath = computed(() => {
+    const bars = this.catBars();
+    const values = this.catPrevYearValues();
+    const parts: string[] = [];
+    let penDown = false;
+    for (let i = 0; i < bars.length; i++) {
+      const v = values[i];
+      if (v === null) {
+        penDown = false;
+        continue;
+      }
+      const x = (bars[i].x + bars[i].w / 2).toFixed(1);
+      const y = this.barY(v).toFixed(1);
+      parts.push(`${penDown ? 'L' : 'M'}${x},${y}`);
+      penDown = true;
+    }
+    return parts.join(' ');
+  });
+
+  protected readonly catPrevYearLast = computed(() => {
+    const pts = this.catPrevYearPoints();
+    return pts.length ? pts[pts.length - 1] : null;
   });
 
   private touchStartX: number | null = null;
@@ -414,10 +488,14 @@ export class MobileReports implements OnInit {
     const from = shiftMonth(end, -2);
     this.catLoading.set(true);
     this.catError.set(null);
-    this.service.categoryMonthly(from, end).subscribe({
-      next: (rows) => {
+    forkJoin({
+      prev: this.service.categoryMonthly(shiftMonth(from, -12), shiftMonth(end, -12)),
+      cur: this.service.categoryMonthly(from, end),
+    }).subscribe({
+      next: ({ prev, cur }) => {
         if (this.catEndMonth() !== end) return; // stale response after a quick window shift
-        this.catRows.set(rows);
+        this.catPrevRows.set(prev);
+        this.catRows.set(cur);
         this.catLoading.set(false);
       },
       error: (err) => {

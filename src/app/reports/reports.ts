@@ -87,6 +87,15 @@ interface PivotBarColumn {
   segments: PivotBarSegment[];
 }
 
+/** One point of the previous-year comparison line on the pivot bar chart. */
+interface PivotPrevYearPoint {
+  month: string;
+  prevMonth: string;
+  value: number;
+  x: number;
+  y: number;
+}
+
 type PivotMode = 'categories' | 'groups';
 
 
@@ -447,6 +456,22 @@ export class Reports implements OnInit {
       .map((r) => ({ key: r.category, label: r.category, color: this.pivotColors().get(r.category) ?? PIE_COLORS[0], byMonth: r.byMonth, group: null }));
   });
 
+  /** Net total per displayed month in the previous year (same included/visible categories); null before firstMonth. */
+  private readonly pivotPrevYearValues = computed<(number | null)[]>(() => {
+    const excluded = this.excluded();
+    const first = this.firstMonth();
+    const byMonth = new Map<string, number>();
+    for (const r of this.matData()) {
+      if (excluded.has(r.category) || !this.isVisible(r.category)) continue;
+      byMonth.set(r.month, (byMonth.get(r.month) ?? 0) + r.total);
+    }
+    return this.months().map((m) => {
+      const prev = shiftMonth(m, -12);
+      if (prev < first) return null;
+      return byMonth.get(prev) ?? 0;
+    });
+  });
+
   /** Largest stacked spending (up) and net inflow (down) per month – the chart's value range. */
   private readonly pivotBarRange = computed(() => {
     let up = 0;
@@ -460,6 +485,11 @@ export class Reports implements OnInit {
       }
       up = Math.max(up, neg);
       down = Math.max(down, pos);
+    }
+    for (const v of this.pivotPrevYearValues()) {
+      if (v === null) continue;
+      if (v < 0) up = Math.max(up, -v);
+      else down = Math.max(down, v);
     }
     return { up: Math.max(up, 1), down };
   });
@@ -509,6 +539,51 @@ export class Reports implements OnInit {
       }
       return { month: m, x: this.barPad.l + i * slot + (slot - w) / 2, w, total, topY: upTop, segments };
     });
+  });
+
+  /** Points of the previous-year spending line, aligned horizontally with each month's bar centre. */
+  protected readonly pivotPrevYearPoints = computed<PivotPrevYearPoint[]>(() => {
+    const bars = this.pivotBars();
+    const values = this.pivotPrevYearValues();
+    const out: PivotPrevYearPoint[] = [];
+    for (let i = 0; i < bars.length; i++) {
+      const v = values[i];
+      if (v === null) continue;
+      const col = bars[i];
+      out.push({
+        month: col.month,
+        prevMonth: shiftMonth(col.month, -12),
+        value: v,
+        x: col.x + col.w / 2,
+        y: this.barY(v),
+      });
+    }
+    return out;
+  });
+
+  /** SVG path joining contiguous previous-year points. */
+  protected readonly pivotPrevYearPath = computed(() => {
+    const bars = this.pivotBars();
+    const values = this.pivotPrevYearValues();
+    const parts: string[] = [];
+    let penDown = false;
+    for (let i = 0; i < bars.length; i++) {
+      const v = values[i];
+      if (v === null) {
+        penDown = false;
+        continue;
+      }
+      const x = (bars[i].x + bars[i].w / 2).toFixed(1);
+      const y = this.barY(v).toFixed(1);
+      parts.push(`${penDown ? 'L' : 'M'}${x},${y}`);
+      penDown = true;
+    }
+    return parts.join(' ');
+  });
+
+  protected readonly pivotPrevYearLast = computed(() => {
+    const pts = this.pivotPrevYearPoints();
+    return pts.length ? pts[pts.length - 1] : null;
   });
 
   protected openBarDrill(seg: PivotBarSegment, month: string): void {
@@ -1015,7 +1090,7 @@ export class Reports implements OnInit {
     this.error.set(null);
     forkJoin({
       categories: this.service.categoryMonthly(this.from, this.to),
-      mat: this.service.categoryMonthly(shiftMonth(this.from, -11), this.to),
+      mat: this.service.categoryMonthly(shiftMonth(this.from, -12), this.to),
       recurring: this.service.recurring(3),
       hygiene: this.service.hygiene(),
     }).subscribe({

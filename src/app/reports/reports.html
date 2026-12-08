@@ -338,6 +338,17 @@
           }
           <text class="xlabel" [attr.x]="col.x + col.w / 2" [attr.y]="barH - 12" text-anchor="middle">{{ col.month }}</text>
         }
+        @if (pivotPrevYearPath()) {
+          <path class="prev-line" [attr.d]="pivotPrevYearPath()" />
+          @for (p of pivotPrevYearPoints(); track p.month) {
+            <circle class="prev-dot" [attr.cx]="p.x" [attr.cy]="p.y" r="3.5">
+              <title>{{ p.prevMonth }} (poprzedni rok): {{ p.value | number: '1.0-0' : 'pl' }} zł</title>
+            </circle>
+          }
+          @if (pivotPrevYearLast(); as p) {
+            <text class="prev-label" [attr.x]="p.x" [attr.y]="p.y - 7" text-anchor="end">poprzedni rok</text>
+          }
+        }
       </svg>
     }
     <!-- Category filter, same as in "Wydatki narastająco"; shares the selection with the table checkboxes -->

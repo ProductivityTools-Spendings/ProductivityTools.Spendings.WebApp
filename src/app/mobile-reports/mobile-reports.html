@@ -102,6 +102,17 @@
               }
               <text class="mr__xlabel" [attr.x]="col.x + col.w / 2" [attr.y]="barH - 8" text-anchor="middle">{{ col.shortLabel }}</text>
             }
+            @if (catPrevYearPath()) {
+              <path class="mr__prev-line" [attr.d]="catPrevYearPath()" />
+              @for (p of catPrevYearPoints(); track p.month) {
+                <circle class="mr__prev-dot" [attr.cx]="p.x" [attr.cy]="p.y" r="3">
+                  <title>{{ p.prevMonth }} (poprzedni rok): {{ p.value | number: '1.0-0' : 'pl' }} zł</title>
+                </circle>
+              }
+              @if (catPrevYearLast(); as p) {
+                <text class="mr__prev-label" [attr.x]="p.x" [attr.y]="p.y - 6" text-anchor="end">poprzedni rok</text>
+              }
+            }
           </svg>
         </div>
 

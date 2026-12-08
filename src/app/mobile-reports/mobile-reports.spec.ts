@@ -194,4 +194,27 @@ describe('MobileReports', () => {
     expect(tip).not.toBeNull();
     expect(tip?.textContent).toContain('Jedzenie');
   });
+
+  it('draws a previous-year spending line when previous-year data is available', async () => {
+    hygieneSpy.mockReturnValue(of({ ...sampleHygiene, firstMonth: shiftMonth(cur, -24) }));
+    categoryMonthlySpy.mockImplementation((from: string) => {
+      if (from === shiftMonth(prev2, -12)) {
+        return of([
+          { month: shiftMonth(prev2, -12), category: 'Jedzenie', total: -900, count: 8, group: 'Dom' },
+          { month: shiftMonth(prev1, -12), category: 'Jedzenie', total: -1100, count: 9, group: 'Dom' },
+          { month: shiftMonth(cur, -12), category: 'Jedzenie', total: -700, count: 5, group: 'Dom' },
+        ]);
+      }
+      return of(sampleCategoryData);
+    });
+
+    const fixture = TestBed.createComponent(MobileReports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.mr__bars .mr__prev-line')).not.toBeNull();
+    expect(el.querySelectorAll('.mr__bars .mr__prev-dot').length).toBe(3);
+    expect(el.querySelector('.mr__bars .mr__prev-label')?.textContent?.trim()).toBe('poprzedni rok');
+  });
 });
